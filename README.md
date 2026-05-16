@@ -78,8 +78,8 @@ Uses TinyFish REST API:
 
 | Endpoint | Purpose | Rate Limit (Free) |
 |----------|---------|-------------------|
-| `GET https://api.search.tinyfish.ai` | Web search | 5 req/min |
-| `POST https://api.fetch.tinyfish.ai` | Page content extraction | 25 URLs/min |
+| `GET https://api.search.tinyfish.ai` | Web search | 30 req/min |
+| `POST https://api.fetch.tinyfish.ai` | Page content extraction | 150 URLs/min |
 
 ## Configuration
 

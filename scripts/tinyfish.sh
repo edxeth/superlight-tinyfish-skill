@@ -44,7 +44,7 @@ select_next_api_key() {
 # URL-encode a string (POSIX-compatible)
 urlencode() {
     local string="$1"
-    python3 -c "import urllib.parse; print(urllib.parse.quote('''$string''', safe=''))" 2>/dev/null \
+    printf '%s' "$string" | python3 -c "import sys,urllib.parse;print(urllib.parse.quote(sys.stdin.read(),safe=''))" 2>/dev/null \
         || printf '%s' "$string" | jq -sRr @uri 2>/dev/null \
         || printf '%s' "$string"
 }
@@ -243,6 +243,8 @@ cmd_fetch() {
                 "## \(.value.title // "Page Content")\nURL: \(.value.url // "unknown")\n" +
                 (if .value.final_url and .value.final_url != .value.url then "Final URL: \(.value.final_url)\n" else "" end) +
                 (if .value.description then "Description: \(.value.description)\n" else "" end) +
+                (if .value.author then "Author: \(.value.author)\n" else "" end) +
+                (if .value.published_date then "Published: \(.value.published_date)\n" else "" end) +
                 (if .value.language then "Language: \(.value.language)\n" else "" end) +
                 (if (.value.text | type) == "string" then
                     "\n\(.value.text)"
@@ -251,8 +253,8 @@ cmd_fetch() {
                 else
                     ""
                 end) +
-                (if .value.links and (.value.links | length) > 0 then "\n\nLinks (\(.value.links | length)):\n" + (.value.links[:10] | join("\n")) else "" end) +
-                (if .value.image_links then "\n\nImages (\(.value.image_links | length)):\n" + (.value.image_links[:10] | join("\n")) else "" end)
+                (if .value.links and (.value.links | length) > 0 then "\n\nLinks (\(.value.links | length)):\n" + (.value.links | join("\n")) else "" end) +
+                (if .value.image_links and (.value.image_links | length) > 0 then "\n\nImages (\(.value.image_links | length)):\n" + (.value.image_links | join("\n")) else "" end)
             ) | join("\n\n---\n\n"))
         else ""
         end
@@ -261,7 +263,7 @@ cmd_fetch() {
     # Print errors separately
     echo "$response" | jq -r '
         if .errors and (.errors | length > 0) then
-            "\n## Errors\n" + (.errors | map("\(.url): \(.error)") | join("\n"))
+            "\n## Errors\n" + (.errors | map("\(.url): \(.error)\(if .status then " (HTTP \(.status))" else "" end)") | join("\n"))
         else ""
         end
     ' 2>/dev/null
@@ -273,7 +275,7 @@ cmd_fetch() {
         has_html_links=$(echo "$response" | jq -r '[.results[] | select(.links != null and (.links | length) > 0)] | length')
         if [[ "$has_html_links" == "0" ]]; then
             local md_links
-            md_links=$(echo "$response" | jq -r '.results[] | select(.text != null and (.text | type) == "string") | .text' 2>/dev/null | grep -oP 'https?://[^\s)\]>"]+' | sort -u || true)
+            md_links=$(echo "$response" | jq -r '.results[] | select(.text != null and (.text | type) == "string") | .text' 2>/dev/null | grep -Eo 'https?://[^[:space:])>"]+' | sort -u || true)
             if [[ -n "$md_links" ]]; then
                 local count
                 count=$(echo "$md_links" | wc -l)
@@ -309,7 +311,7 @@ cmd_validate() {
         echo -n "Key $((i + 1)) ($masked): "
         
         local response
-        response=$(TINYFISH_API_KEY="$key" do_request "GET" "${SEARCH_API_BASE}?query=test&limit=1" "" 10 2>/dev/null) || true
+        response=$(TINYFISH_API_KEY="$key" do_request "GET" "${SEARCH_API_BASE}?query=test" "" 10 2>/dev/null) || true
         local exit_code=$?
         
         if [[ $exit_code -eq 0 ]] && [[ -n "$response" ]]; then
@@ -319,7 +321,7 @@ cmd_validate() {
             local http_code
             http_code=$(TINYFISH_API_KEY="$key" curl -sS -w "%{http_code}" --max-time 10 \
                 -H "X-API-Key: $key" \
-                "${SEARCH_API_BASE}?query=test&limit=1" 2>/dev/null || true)
+                "${SEARCH_API_BASE}?query=test" 2>/dev/null || true)
             http_code="${http_code: -3}"
             case "$http_code" in
                 401) echo "INVALID (401)" ;;

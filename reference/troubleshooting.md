@@ -28,10 +28,10 @@ export TINYFISH_API_KEY="key1,key2,key3"
 
 | Plan | Search (req/min) | Fetch (URLs/min) |
 |------|-----------------|-------------------|
-| Free | 5 | 25 |
-| Pay As You Go | 10 | 50 |
-| Starter | 20 | 100 |
-| Pro | 50 | 250 |
+| Free | 30 | 150 |
+| Pay As You Go | 30 | 150 |
+| Starter | 60 | 300 |
+| Pro | 120 | 600 |
 
 *Rate limits apply per API key.*
 
