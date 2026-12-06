@@ -9,19 +9,16 @@ Search the web and extract full page content via the TinyFish API. Returns compl
 
 ## When to Use
 
-| Situation | Use TinyFish | Don't use TinyFish |
-|---|---|---|
-| Fetch full page content | `fetch` — returns 5-7x more than alternatives | — |
-| Fetch PDFs | `fetch` — returns the PDF's text | — |
-| Quick web search | `search` for simple queries | Use Exa for semantic/research queries |
-| Recent news | `search --type news --recent <minutes>` | — |
-| Academic papers | `search --type paper` (authors, year, citations, PDF link) | — |
-| Batch fetch ≤10 URLs | `fetch` multiple URLs in one call | — |
-| Crawl many pages of one site | — | Use Exa `contents --subpages` |
-| Semantic/neural search | — | Use Exa `search` |
-| Click, fill forms, log in | — | Use agent-browser |
+| Situation | Command |
+|---|---|
+| Fetch full page content | `fetch` — returns 5-7x more than alternatives |
+| Fetch PDFs | `fetch` — returns the PDF's text |
+| Web search | `search`, with filters for dates, sites and language |
+| Recent news | `search --type news --recent <minutes>` |
+| Academic papers | `search --type paper` (authors, year, citations, PDF link) |
+| Batch fetch ≤10 URLs | `fetch` multiple URLs in one call |
 
-**TinyFish is the best fetcher. Exa is the best searcher. Use both together.**
+**Not supported:** crawling a whole site (fetch reads only the URLs you give it), and clicking, filling forms or logging in.
 
 ## Protocol
 
@@ -94,7 +91,7 @@ scripts/tinyfish.sh validate
 2. **Search first, fetch second** — Use `search` to find URLs, then `fetch` for content
 3. **Max 10 URLs per fetch** — Batch up to 10 URLs in a single request
 4. **Fetch timeout is 150s** — 110s per-URL backend timeout, 120s CDN ceiling
-5. **Mind the daily allowance** — Fetch counts URLs, not calls. If the script reports the daily allowance is used up, switch to Exa until 00:00 UTC instead of retrying
+5. **Mind the daily allowance** — Fetch counts URLs, not calls. If the script reports the daily allowance is used up, stop using TinyFish until 00:00 UTC instead of retrying
 6. **No guessing** — If search returns nothing, rephrase or ask user
 
 ## Resources
