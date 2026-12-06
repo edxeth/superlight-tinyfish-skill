@@ -8,7 +8,7 @@ A [pi](https://github.com/earendil-works/pi) agent skill that searches the web a
 - Filters search results by the last N minutes, a date window, publication years, or sites to include or exclude.
 - Fetches up to 10 URLs per call as Markdown, HTML, or JSON, with the title, author, and published date when the page has them.
 - Extracts text from PDFs up to 50MB and renders pages that need JavaScript.
-- Cuts each fetched page at 20,000 characters by default, or saves full pages to files, so that one long page cannot flood the agent's context.
+- Cuts each fetched page at 20,000 characters by default, or saves full pages to files, so that one long page cannot flood the agent's context. The cap applies per page, not per call.
 - Keeps only parts of a page with CSS selectors, and skips TinyFish's cache on request.
 - Rotates several API keys. It tries each key at most once per call and never sleeps through a long wait.
 
@@ -51,6 +51,8 @@ export TINYFISH_API_KEY="key1,key2,key3"
 Each call starts with the next key in turn. TinyFish counts limits per account, not per key, so extra keys add capacity only when they come from different accounts.
 
 A call moves to another key only after a 401, 402, or 429, and it tries each key at most once. When every key is limited, the script stops and names the wait: the seconds from `Retry-After` for a per-minute limit, or the 00:00 UTC reset for a used-up daily allowance. It retries a server error, a broken transfer, or a failed connection once after one second. It does not retry a request that TinyFish was too slow to answer. The script sends the key to `curl` on standard input, so the key does not appear in the process list.
+
+The script stores which key comes next in `~/.local/state/tinyfish/next-key`, or in `$XDG_STATE_HOME/tinyfish/next-key` when `XDG_STATE_HOME` is set. The file holds one number and no key. Delete it to start again from the first key.
 
 ## Use it
 
@@ -104,14 +106,14 @@ The API rejects `--recent` together with `--after` or `--before`, and it rejects
 | Option | Effect |
 | --- | --- |
 | `--max-chars <N>` | Cut each page at N characters. The default is 20000, and 0 means no cap. |
-| `--out <dir>` | Save each full page to a file in `dir`, and print the path instead of the text. |
+| `--out <dir>` | Save each full page to a file in `dir`, and print the path instead of the text. Files are named `<n>-<url>.md`, or `.html` or `.json` for the other formats. |
 | `--select <css>` | Keep only elements that match. Repeat for more selectors. |
 | `--exclude <css>` | Drop elements that match. Repeat for more selectors. |
 | `--fresh` | Fetch the live page instead of a cached copy. |
 | `--timeout <seconds>` | Time limit for each URL, from 1 to 110. |
 | `--purpose "<goal>"` | The goal behind the fetch, for better extraction. |
 | `--format markdown\|html\|json` | Output format. The default is `markdown`. |
-| `--links` | Add the page's outbound links, without same-page anchors or duplicates, up to 100. |
+| `--links` | Add the page's outbound links in page order, without same-page anchors or duplicates, up to 100. When TinyFish returns no links, the script takes the URLs in the page text. |
 | `--image-links` | Add the page's image URLs, up to 100. |
 
 A URL that fails does not fail the others. The script lists failed URLs under `## Errors`, and it exits 1 only when every URL failed.
@@ -159,7 +161,7 @@ wc -w < reference/troubleshooting.md
 
 ## Tests
 
-The tests run offline with a fake `curl` and fake keys:
+The tests run offline with a fake `curl`, a fake `sleep`, and fake keys. They pass on Bash 3.2 and later:
 
 ```bash
 bash tests/run.sh
