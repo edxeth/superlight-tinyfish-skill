@@ -7,7 +7,7 @@
 | No results | Query too specific or no matching content | Broaden query, try without location/language filters |
 | 429 Too Many Requests | Per-minute limit exceeded | Script retries with backoff, rotating keys; fails after 3 rounds |
 | 429 `free_allowance_exhausted` | Daily free allowance used up | Script tries each other key once, without waiting, then stops. Wait until 00:00 UTC |
-| 401 Unauthorized | Invalid or missing API key | Check TINYFISH_API_KEY is set correctly |
+| 401 Unauthorized | Invalid or missing API key | Check TINYFISH_API_KEY is set, then run `validate` to find the bad key |
 | 402 Payment Required | Daily free allowance used and wallet empty (only when wallet spending is on) | Add funds at https://agent.tinyfish.ai/wallet or wait for 00:00 UTC |
 | 403 Forbidden | Search/Fetch access not enabled | Verify account has access to the specific API |
 | 400 Bad Request | Invalid parameters | Check URL format and parameter values |
@@ -25,6 +25,16 @@ export TINYFISH_API_KEY="key1,key2,key3"
 
 # Get a key at: https://agent.tinyfish.ai/api-keys
 ```
+
+## Checking API Keys
+
+Run this only when the user asks, or when a request fails with 401 or 403. It is not a setup step: search and fetch work without it.
+
+```bash
+scripts/tinyfish.sh validate
+```
+
+It sends one test search per key, which counts against that account's free allowance, and prints each key as OK, INVALID, NO CREDITS, ACCESS DENIED or RATE LIMITED.
 
 ## Rate Limits
 

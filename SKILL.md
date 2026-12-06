@@ -70,12 +70,6 @@ scripts/tinyfish.sh fetch "https://a.com" "https://b.com" "https://c.com" --link
 scripts/tinyfish.sh fetch "https://arxiv.org/pdf/1706.03762"
 ```
 
-### Validate API Keys
-
-```bash
-scripts/tinyfish.sh validate
-```
-
 ## Key Strengths
 
 - **Full content** — No output truncation. Returns complete page text.
@@ -96,4 +90,4 @@ scripts/tinyfish.sh validate
 
 ## Resources
 
-See `reference/troubleshooting.md` for rate limits, error handling, and configuration.
+See `reference/troubleshooting.md` for rate limits, error handling, checking API keys, and configuration.
