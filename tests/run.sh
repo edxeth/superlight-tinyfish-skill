@@ -8,8 +8,12 @@ SCRIPT=${SCRIPT:-$HERE/../scripts/tinyfish.sh}
 PASS=0
 FAIL=0
 
+WORKS=()
+trap 'rm -rf ${WORKS[@]+"${WORKS[@]}"}' EXIT
 setup() {
 	WORK=$(mktemp -d)
+	WORKS+=("$WORK")
+	export TMPDIR="$WORK"
 	export STUB_DIR="$WORK/stub" XDG_STATE_HOME="$WORK/state" PATH="$HERE/stub:$PATH"
 	mkdir -p "$STUB_DIR"
 	export TINYFISH_API_KEY=key-one
@@ -21,6 +25,7 @@ run() {
 	ERR=$(cat "$WORK/err")
 }
 calls() { cat "$STUB_DIR/calls" 2>/dev/null || echo 0; }
+sleeps() { grep -c . "$STUB_DIR/sleeps" 2>/dev/null || true; }
 check() {
 	local name=$1
 	shift
@@ -60,8 +65,36 @@ setup; reply code.1 503; reply body.1 '{}'; reply body "$search_ok"; run search 
 check server_error_then_success eval '[[ $RC -eq 0 ]] && has "$OUT" "https://t.example/"'
 
 # Bug: timeouts were retried, multiplying a 150 s wait by keys times rounds.
-setup; export TINYFISH_API_KEY=k1,k2,k3; reply code 000; reply exit 28; run fetch https://a.example/
-check timeout_not_retried eval '[[ $RC -ne 0 ]] && [[ $(calls) -eq 1 ]] && has "$ERR" "timed out"'
+setup; export TINYFISH_API_KEY=k1,k2,k3; reply code 000; reply exit 28; reply stderr "curl: (28) Operation timed out after 150000 milliseconds with 0 bytes received"; run fetch https://a.example/
+check timeout_not_retried eval '[[ $RC -ne 0 ]] && [[ $(calls) -eq 1 ]] && has "$ERR" "timed out after 150s"'
+
+# Bug: a connect timeout (also curl exit 28) was reported as a slow request and not retried.
+setup; reply code 000; reply exit 28; reply stderr "curl: (28) Connection timed out after 10001 milliseconds"; run search q
+check connect_timeout_is_network_error eval '[[ $RC -ne 0 ]] && [[ $(calls) -eq 2 ]] && has "$ERR" "Network error" && has "$ERR" "Connection timed out"'
+
+# Bug: the script slept after its last attempt.
+setup; reply code 503; reply body '{}'; run search q
+check no_sleep_after_last_attempt eval '[[ $(calls) -eq 2 ]] && [[ $(sleeps) -eq 1 ]]'
+
+# Requirement: a per-minute limit reports the wait and does not sleep through it.
+setup; reply code 429; reply body '{}'; reply headers $'Retry-After: 45\r\n'; run search q
+check per_minute_limit_does_not_sleep eval '[[ $(sleeps) -eq 0 ]] && has "$ERR" "Retry in 45s"'
+
+# Requirement: 402 on one account moves to the next key.
+setup; export TINYFISH_API_KEY=k1,k2; reply k1.code 402; reply k1.body '{}'; reply body "$search_ok"; run search q
+check wallet_empty_falls_through eval '[[ $RC -eq 0 ]] && [[ $(calls) -eq 2 ]]'
+
+# Requirement: successive calls start on successive keys.
+setup; export TINYFISH_API_KEY=k1,k2,k3; reply body "$search_ok"; run search q; run search q; run search q
+check calls_rotate_keys eval '[[ "$(tr "\n" " " < "$STUB_DIR/keys")" == "k1 k2 k3 " ]]'
+
+# Requirement: --limit prints only the first N results.
+setup; reply body '{"results":[{"title":"One","url":"https://1.example/"},{"title":"Two","url":"https://2.example/"}]}'; run search q --limit 1
+check search_limit_applies eval '[[ $RC -eq 0 ]] && has "$OUT" "1. One" && ! has "$OUT" "Two"'
+
+# Bug: an unexpected 200 reply printed "No results." and exited 0.
+setup; reply body '{"message":"maintenance"}'; run search q
+check unexpected_shape_fails eval '[[ $RC -ne 0 ]] && has "$ERR" "Unexpected search response"'
 
 # Requirement: a used-up daily allowance tries each key once, then stops with the reset time.
 setup; export TINYFISH_API_KEY=k1,k2,k3; reply code 429; reply body '{"error":{"details":{"reason":"free_allowance_exhausted"}}}'; run search q
@@ -109,6 +142,14 @@ check fetch_missing_value_is_named eval '[[ $RC -ne 0 ]] && has "$ERR" "--format
 # Requirement: fetch options map to the API fields.
 setup; reply body "$(page x)"; run fetch https://a.example/ --fresh --timeout 20 --select main --select "div.a, p" --exclude nav --purpose "compare prices"
 check fetch_options_reach_payload eval 'jq -e ".ttl == 0 and .per_url_timeout_ms == 20000 and .include_selectors == [\"main\", \"div.a, p\"] and .exclude_selectors == [\"nav\"] and .purpose == \"compare prices\" and .urls == [\"https://a.example/\"]" "$STUB_DIR/payload.1" > /dev/null'
+
+# Requirement: a fetch where some URLs failed still exits 0 and lists the failures.
+setup; reply body '{"results":[{"url":"https://a.example/","title":"A","text":"ok"}],"errors":[{"url":"https://b.example/","error":"page_not_found","status":404}]}'; run fetch https://a.example/ https://b.example/
+check fetch_partial_success_exits_zero eval '[[ $RC -eq 0 ]] && has "$OUT" "## Errors" && has "$OUT" "page_not_found (HTTP 404)"'
+
+# Requirement: links keep page order; without API links, links come from the page text.
+setup; reply body "$(page "see https://z.example/1 and https://y.example/2" ',"links":[]')"; run fetch https://a.example/ --links
+check fetch_links_from_text_in_order eval '[[ $RC -eq 0 ]] && has "$OUT" $'"'"'Links (2):\nhttps://z.example/1\nhttps://y.example/2'"'"''
 
 # Requirement: --links drops same-page anchors and duplicates, and caps the list.
 links=$(jq -nc '[range(150) | "https://b.example/\(.)"] + ["#top", "https://a.example/#x", "https://b.example/0"]')

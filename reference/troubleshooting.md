@@ -11,8 +11,8 @@
 | `Daily free allowance used and wallet empty (402)` | Wallet spending is on and the balance is zero. | Add funds, or wait for 00:00 UTC. |
 | `Per-minute limit reached on every key. Retry in Ns.` | Too many requests this minute. | Wait N seconds. |
 | `TinyFish server error (HTTP 5xx)` | TinyFish failed twice in a row. | Try again later. |
-| `Request timed out after Ns.` | The request took too long. The script does not retry it. | For fetch, use fewer URLs or `--timeout`. |
-| `Network error` | No connection to TinyFish. The script retried once. | Check the network. |
+| `Request timed out after Ns.` | TinyFish took too long to answer. The script does not retry it. | For fetch, use fewer URLs. |
+| `Network error: <curl message>` | No connection to TinyFish, or the transfer broke. The script retried once. | Check the network. |
 | `HTTP 400: <message>` | A bad option value or combination. The message names the field. | `--recent` cannot go with `--after` or `--before`. Papers reject date filters. Dates use `YYYY-MM-DD`. |
 | `HTTP 422` | Invalid CSS selector syntax. | Use standard CSS. Write an id that starts with a digit as `[id="123"]`. |
 | `HTTP 403` | TinyFish refused the request. The key is not the cause. | Try again later. |

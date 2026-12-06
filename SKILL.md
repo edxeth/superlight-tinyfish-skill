@@ -27,14 +27,14 @@ $PI_SKILL_DIR/scripts/tinyfish.sh fetch "<url>" ["<url>" ...] [options]
 
 Fetch takes up to 10 URLs per call, renders JavaScript, and extracts PDF text. Each page prints its title, URL, author and date when known, and then the text.
 
-- The script cuts each page at 20,000 characters and says so. `--max-chars N` changes the cap, and 0 removes it.
+- The script cuts each page at 20,000 characters and says so. `--max-chars N` changes the cap, and 0 removes it. The cap is per page, and the agent sees only the last 50 KB of a command's output, so fetch at most two long pages per call.
 - For a long page, use `--out DIR`. It saves each full page to a file and prints the path, so you can read or search the file.
 - `--select CSS` keeps only matching elements, such as `main` or `article`. `--exclude CSS` drops elements. You can repeat both.
 - `--fresh` skips TinyFish's cache. Use it for prices, news, and other pages that change.
 - `--timeout SECONDS` (1 to 110) limits the time for each URL.
 - `--links` adds the page's outbound links, the first 100. `--image-links` adds image URLs. `--format html` or `--format json` changes the text format.
 
-The script lists failed URLs under `## Errors`, and it exits 1 when every URL failed. Do not retry `login_required`, `page_not_found`, `bot_blocked`, or `invalid_url`. Retry `timeout` once with fewer URLs or a `--timeout`. A `selector_not_matched` error lists candidate selectors to try.
+The script lists failed URLs under `## Errors`, and it exits 1 when every URL failed. Do not retry `login_required`, `page_not_found`, `bot_blocked`, or `invalid_url`. Retry `timeout` once with fewer URLs. A `selector_not_matched` error lists candidate selectors to try.
 
 ## Limits
 

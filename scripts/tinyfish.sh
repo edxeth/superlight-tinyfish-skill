@@ -89,9 +89,13 @@ request() {
 		ordinal=$(((start + i) % count + 1))
 		attempt "$key" "$max_time" "$@"
 		if [[ $CURL_EXIT -ne 0 ]]; then
+			# curl uses exit 28 for both the connect timeout and the overall
+			# timeout. Only the overall timeout means TinyFish was too slow.
+			if [[ $CURL_EXIT -eq 28 ]] && grep -qi 'operation timed out' "$TMP_DIR/curl-err"; then
+				die "Request timed out after ${max_time}s."
+			fi
 			case $CURL_EXIT in
-				28) die "Request timed out after ${max_time}s." ;;
-				6 | 7 | 18 | 35 | 52 | 55 | 56)
+				6 | 7 | 18 | 28 | 35 | 52 | 55 | 56)
 					if [[ $transient_retry -gt 0 ]]; then
 						transient_retry=0
 						sleep 1
@@ -190,6 +194,7 @@ cmd_search() {
 	[[ -n "$query" ]] || die 'Usage: tinyfish.sh search "<query>" [options]. Run tinyfish.sh --help for options.'
 	load_keys
 	request 30 -G "$SEARCH_API" --data-urlencode "query=$query" ${params[@]+"${params[@]}"}
+	jq -e '.results | type == "array"' "$TMP_DIR/body" > /dev/null || die "Unexpected search response from TinyFish: $(head -c 200 "$TMP_DIR/body")"
 	jq -r --argjson limit "$limit" '
 		def clean: tostring | gsub("[[:space:]]+"; " ") | ltrimstr(" ") | rtrimstr(" ");
 		def meta: [
@@ -271,6 +276,7 @@ cmd_fetch() {
 	' --args "${urls[@]}" > "$TMP_DIR/payload"
 
 	request "$max_time" -X POST "$FETCH_API" -H 'Content-Type: application/json' --data-binary "@$TMP_DIR/payload"
+	jq -e '(.results | type == "array") or (.errors | type == "array")' "$TMP_DIR/body" > /dev/null || die "Unexpected fetch response from TinyFish: $(head -c 200 "$TMP_DIR/body")"
 
 	# With --out, write each page's full text to its own file.
 	local -a files=()
@@ -288,7 +294,7 @@ cmd_fetch() {
 
 	jq -r --argjson max "$max_chars" --argjson maxlinks "$MAX_LINKS" --argjson links "$links" '
 		def text_of: (.text // "") | if type == "string" then . else tojson end;
-		def ordered_unique: reduce .[] as $x ({seen: {}, out: []}; if .seen[$x] then . else .seen[$x] = true | .out += [$x] end) | .out;
+		def ordered_unique: . as $l | reduce range(length) as $i ({}; if has($l[$i]) then . else .[$l[$i]] = $i end) | to_entries | sort_by(.value) | map(.key);
 		def page_links($page):
 			((.links // []) as $api
 			| (if ($api | length) > 0 then $api else (text_of | [scan("https?://[^\\s<>()\\[\\]\"]+")]) end))

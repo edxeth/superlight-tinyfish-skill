@@ -1,0 +1,3 @@
+#!/bin/bash
+# Fake sleep for tests: records the wait instead of waiting.
+echo "$1" >> "$STUB_DIR/sleeps"

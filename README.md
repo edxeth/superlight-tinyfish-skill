@@ -8,7 +8,7 @@ A [pi](https://github.com/earendil-works/pi) agent skill that searches the web a
 - Filters search results by the last N minutes, a date window, publication years, or sites to include or exclude.
 - Fetches up to 10 URLs per call as Markdown, HTML, or JSON, with the title, author, and published date when the page has them.
 - Extracts text from PDFs up to 50MB and renders pages that need JavaScript.
-- Cuts each fetched page at 20,000 characters by default, or saves full pages to files, so that one fetch cannot flood the agent's context.
+- Cuts each fetched page at 20,000 characters by default, or saves full pages to files, so that one long page cannot flood the agent's context.
 - Keeps only parts of a page with CSS selectors, and skips TinyFish's cache on request.
 - Rotates several API keys. It tries each key at most once per call and never sleeps through a long wait.
 
@@ -50,7 +50,7 @@ export TINYFISH_API_KEY="key1,key2,key3"
 
 Each call starts with the next key in turn. TinyFish counts limits per account, not per key, so extra keys add capacity only when they come from different accounts.
 
-A call moves to another key only after a 401, 402, or 429, and it tries each key at most once. When every key is limited, the script stops and names the wait: the seconds from `Retry-After` for a per-minute limit, or the 00:00 UTC reset for a used-up daily allowance. It retries a server or network error once after one second, and it does not retry a timeout. The script sends the key to `curl` on standard input, so the key does not appear in the process list.
+A call moves to another key only after a 401, 402, or 429, and it tries each key at most once. When every key is limited, the script stops and names the wait: the seconds from `Retry-After` for a per-minute limit, or the 00:00 UTC reset for a used-up daily allowance. It retries a server error, a broken transfer, or a failed connection once after one second. It does not retry a request that TinyFish was too slow to answer. The script sends the key to `curl` on standard input, so the key does not appear in the process list.
 
 ## Use it
 
@@ -146,8 +146,8 @@ pi keeps only the skill's name and description in every prompt. The rest loads o
 | Part | When the agent sees it | Words |
 | --- | --- | ---: |
 | Description | Every prompt | 16 |
-| `SKILL.md` body | When the skill loads | 357 |
-| `reference/troubleshooting.md` | When the agent needs it | 648 |
+| `SKILL.md` body | When the skill loads | 381 |
+| `reference/troubleshooting.md` | When the agent needs it | 653 |
 
 Recount with:
 
