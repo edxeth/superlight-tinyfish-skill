@@ -55,6 +55,9 @@ do_request() {
     local data="${3:-}"
     local timeout="${4:-30}"
     local key_count attempts_per_round total_attempts max_attempts round
+    # Keys whose daily free allowance is used up. TinyFish counts limits per
+    # account, so retrying such a key before 00:00 UTC cannot succeed.
+    local -A exhausted=()
     key_count=$(get_key_count)
     attempts_per_round=$((key_count > 1 ? key_count : 1))
     total_attempts=0
@@ -68,6 +71,11 @@ do_request() {
         if [[ -z "$api_key" ]]; then
             echo "ERROR: TINYFISH_API_KEY not set. Get one at: https://agent.tinyfish.ai/api-keys" >&2
             exit 1
+        fi
+
+        if [[ -n "${exhausted[$api_key]:-}" ]]; then
+            total_attempts=$((total_attempts + 1))
+            continue
         fi
         
         local -a curl_args=(-sS -w "%{http_code}" --max-time "$timeout")
@@ -84,7 +92,25 @@ do_request() {
         
         case "$http_code" in
             200) echo "$response"; return 0 ;;
-            429|500|502|503|504|000)
+            429)
+                if [[ "$response" == *free_allowance_exhausted* ]]; then
+                    exhausted["$api_key"]=1
+                    if [[ ${#exhausted[@]} -ge $key_count ]]; then
+                        echo "ERROR: Daily free allowance used up on every key (resets 00:00 UTC). To keep going, enable wallet spending at https://agent.tinyfish.ai/wallet." >&2
+                        return 1
+                    fi
+                    total_attempts=$((total_attempts + 1))
+                    continue
+                fi
+                total_attempts=$((total_attempts + 1))
+                if [[ $((total_attempts % attempts_per_round)) -eq 0 ]]; then
+                    round=$((round + 1))
+                    local delay=$((BASE_DELAY * (2 ** (round - 1))))
+                    [[ $delay -gt 16 ]] && delay=16
+                    sleep "$delay"
+                fi
+                ;;
+            500|502|503|504|000)
                 total_attempts=$((total_attempts + 1))
                 if [[ $((total_attempts % attempts_per_round)) -eq 0 ]]; then
                     round=$((round + 1))
@@ -106,7 +132,7 @@ do_request() {
                 return 1
                 ;;
             402)
-                echo "ERROR: Payment required - active subscription required." >&2
+                echo "ERROR: Daily free allowance used and wallet balance is zero (402). Add funds at https://agent.tinyfish.ai/wallet or wait for the reset at 00:00 UTC." >&2
                 return 1
                 ;;
             *) 
@@ -122,26 +148,80 @@ do_request() {
 
 # Search the web
 # API: GET https://api.search.tinyfish.ai
+# Parameters: https://docs.tinyfish.ai/tinysearch/api/search.md
 cmd_search() {
-    local query="${1:-}"
-    local location="${2:-}"
-    local language="${3:-}"
-    local page="${4:-}"
-    
+    local query=""
+    # Older form: search <query> [location] [language] [page]. Still accepted.
+    local -a legacy_names=(location language page)
+    local legacy_count=0
+    # Each pair is "api_param value"; the API validates values and combinations.
+    local -a params=()
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --location|--language|--page|--purpose|--after|--before|--include-domains|--exclude-domains|--recent|--year-min|--year-max|--type)
+                if [[ $# -lt 2 ]]; then
+                    echo "ERROR: $1 needs a value." >&2
+                    exit 1
+                fi
+                local name value="$2"
+                case "$1" in
+                    --location) name=location ;;
+                    --language) name=language ;;
+                    --page) name=page ;;
+                    --purpose) name=purpose ;;
+                    --after) name=after_date ;;
+                    --before) name=before_date ;;
+                    --include-domains) name=include_domains ;;
+                    --exclude-domains) name=exclude_domains ;;
+                    --recent) name=recency_minutes ;;
+                    --year-min) name=pub_year_min ;;
+                    --year-max) name=pub_year_max ;;
+                    --type)
+                        name=domain_type
+                        case "$value" in
+                            web|news) ;;
+                            paper|papers|research_paper) value=research_paper ;;
+                            *) echo "ERROR: --type must be web, news or paper, got: $value" >&2; exit 1 ;;
+                        esac
+                        ;;
+                esac
+                params+=("$name" "$value")
+                shift 2
+                ;;
+            -*)
+                echo "Unknown option: $1" >&2
+                exit 1
+                ;;
+            *)
+                if [[ -z "$query" ]]; then
+                    query="$1"
+                elif [[ $legacy_count -lt 3 ]]; then
+                    [[ -n "$1" ]] && params+=("${legacy_names[legacy_count]}" "$1")
+                    legacy_count=$((legacy_count + 1))
+                else
+                    echo "ERROR: Unexpected argument: $1 (quote the whole query, and pass options as flags)" >&2
+                    exit 1
+                fi
+                shift
+                ;;
+        esac
+    done
+
     if [[ -z "$query" ]]; then
-        echo "Usage: tinyfish.sh search <query> [location] [language] [page]"
-        echo "Example: tinyfish.sh search \"web automation tools\" US en"
-        echo "Example: tinyfish.sh search \"best restaurants\" FR fr"
+        echo "Usage: tinyfish.sh search \"<query>\" [--type web|news|paper] [--recent MINUTES | --after YYYY-MM-DD --before YYYY-MM-DD]"
+        echo "                          [--year-min YEAR --year-max YEAR] [--include-domains a.com,b.com] [--exclude-domains c.com]"
+        echo "                          [--purpose \"why you search\"] [--location US] [--language en] [--page 0-10]"
+        echo "Example: tinyfish.sh search \"web automation tools\" --location US --language en"
+        echo "Example: tinyfish.sh search \"EU AI Act\" --type news --recent 1440"
         exit 1
     fi
-    
-    local query_encoded url
-    query_encoded=$(urlencode "$query")
-    url="${SEARCH_API_BASE}?query=${query_encoded}"
-    
-    [[ -n "$location" ]] && url="${url}&location=$(urlencode "$location")"
-    [[ -n "$language" ]] && url="${url}&language=$(urlencode "$language")"
-    [[ -n "$page" ]] && url="${url}&page=${page}"
+
+    local url i
+    url="${SEARCH_API_BASE}?query=$(urlencode "$query")"
+    for ((i = 0; i < ${#params[@]}; i += 2)); do
+        url="${url}&${params[i]}=$(urlencode "${params[i + 1]}")"
+    done
     
     local response
     if ! response=$(do_request "GET" "$url" "" 30); then
@@ -149,12 +229,26 @@ cmd_search() {
         exit 1
     fi
     
-    # Parse and output minimal info for token efficiency
+    # Minimal output for token efficiency; news and paper results add their own fields.
     echo "$response" | jq -r '
+        def detail:
+            [
+                (if .publisher then .publisher else empty end),
+                (if .date then .date else empty end),
+                (if .authors and (.authors | length > 0) then
+                    (.authors[:3] | join(", ")) + (if (.authors | length) > 3 then " et al." else "" end)
+                 else empty end),
+                (if .venue then .venue else empty end),
+                (if .year then (.year | tostring) else empty end),
+                (if .cited_by_count != null then "cited by \(.cited_by_count)" else empty end)
+            ] | join(" | ");
         if .results and (.results | length > 0) then
             "\(.results | length) results for \"" + (.query // "query") + "\":\n" +
             (.results | to_entries | map(
-                "\(.key + 1). \(.value.title // "No title")\n   URL: \(.value.url)\n   \(.value.snippet // "")"
+                "\(.key + 1). \(.value.title // "No title")\n   URL: \(.value.url)" +
+                (.value | detail | if . != "" then "\n   " + . else "" end) +
+                (if .value.pdf_url then "\n   PDF: \(.value.pdf_url)" else "" end) +
+                "\n   \(.value.snippet // "")"
             ) | join("\n\n"))
         elif .error then
             "ERROR: " + (.error.message // (.error | tostring))
@@ -242,10 +336,10 @@ cmd_fetch() {
             (.results | to_entries | map(
                 "## \(.value.title // "Page Content")\nURL: \(.value.url // "unknown")\n" +
                 (if .value.final_url and .value.final_url != .value.url then "Final URL: \(.value.final_url)\n" else "" end) +
-                (if .value.description then "Description: \(.value.description)\n" else "" end) +
-                (if .value.author then "Author: \(.value.author)\n" else "" end) +
-                (if .value.published_date then "Published: \(.value.published_date)\n" else "" end) +
-                (if .value.language then "Language: \(.value.language)\n" else "" end) +
+                (if (.value.description // "") != "" then "Description: \(.value.description)\n" else "" end) +
+                (if (.value.author // "") != "" then "Author: \(.value.author)\n" else "" end) +
+                (if (.value.published_date // "") != "" then "Published: \(.value.published_date)\n" else "" end) +
+                (if (.value.language // "") != "" then "Language: \(.value.language)\n" else "" end) +
                 (if (.value.text | type) == "string" then
                     "\n\(.value.text)"
                 elif (.value.text | type) == "object" then
@@ -310,11 +404,9 @@ cmd_validate() {
         local masked="${key:0:12}...${key: -4}"
         echo -n "Key $((i + 1)) ($masked): "
         
-        local response
-        response=$(TINYFISH_API_KEY="$key" do_request "GET" "${SEARCH_API_BASE}?query=test" "" 10 2>/dev/null) || true
-        local exit_code=$?
-        
-        if [[ $exit_code -eq 0 ]] && [[ -n "$response" ]]; then
+        local response=""
+        if response=$(TINYFISH_API_KEY="$key" do_request "GET" "${SEARCH_API_BASE}?query=test" "" 10 2>/dev/null) \
+            && [[ -n "$response" ]]; then
             echo "OK"
             passed=$((passed + 1))
         else
@@ -362,9 +454,23 @@ case "${1:-}" in
 TinyFish Web Search & Scraping
 
 Usage:
-  tinyfish.sh search <query> [location] [language] [page]    Web search
-  tinyfish.sh fetch <url1> [url2 ...] [options]              Fetch page content
-  tinyfish.sh validate                                       Test all configured API keys
+  tinyfish.sh search "<query>" [options]           Web, news or paper search
+  tinyfish.sh fetch <url1> [url2 ...] [options]    Fetch page content (HTML, PDF, JSON, text)
+  tinyfish.sh validate                             Test all configured API keys
+
+Options (for search):
+  --type web|news|paper           Kind of results (default: web)
+  --recent <minutes>              Only results from the last N minutes (1440 = one day)
+  --after <YYYY-MM-DD>            Only results after this date
+  --before <YYYY-MM-DD>           Only results before this date
+  --year-min / --year-max <year>  Publication years, for --type paper only
+  --include-domains <a.com,b.com> Only these sites
+  --exclude-domains <c.com>       Drop these sites
+  --purpose "<why>"               The goal behind the query, for better matches
+  --location <US>                 Country code
+  --language <en>                 Language code
+  --page <0-10>                   Result page
+  --recent cannot be combined with --after/--before; papers use --year-min/--year-max instead.
 
 Options (for fetch):
   --format <format>    Output format: markdown (default), html, json
@@ -372,15 +478,19 @@ Options (for fetch):
   --image-links        Include image links in output
 
 Examples:
-  tinyfish.sh search "web automation tools" US en
-  tinyfish.sh search "best restaurants" FR fr
+  tinyfish.sh search "web automation tools" --location US --language en
+  tinyfish.sh search "EU AI Act" --type news --recent 1440
+  tinyfish.sh search "retrieval augmented generation" --type paper --year-min 2024
+  tinyfish.sh search "python tutorial" --include-domains docs.python.org
   tinyfish.sh fetch "https://example.com"
   tinyfish.sh fetch "https://example.com" "https://example2.com" --format html --links
   tinyfish.sh validate
 
 Environment:
   TINYFISH_API_KEY    API key(s) for TinyFish (required)
-                      Supports comma-separated keys for rotation
+                      Supports comma-separated keys for rotation. Limits count
+                      per TinyFish account, so only keys from different
+                      accounts add capacity.
                       Must be exported before launching pi.
                       Get one at: https://agent.tinyfish.ai/api-keys
 EOF

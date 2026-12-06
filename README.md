@@ -5,13 +5,16 @@ Search the web and extract page content via the TinyFish API. A superlight agent
 ## Features
 
 - **Web search** — Ranked search results with titles, snippets, and URLs
+- **News and paper search** — News with publisher and date; papers with authors, year, citations and PDF links
+- **Date and site filters** — Last N minutes, date windows, publication years, include or exclude domains
 - **Page content extraction** — Fetch clean Markdown, HTML, or structured JSON from URLs
 - **JavaScript rendering** — Handles JS-heavy and dynamic web pages via real browser
 - **Geo-targeted search** — Country and language-specific results
 - **Search + fetch pipeline** — Find URLs then extract full content in one workflow
 - **Batch fetching** — Up to 10 URLs per request with independent per-URL error handling
+- **PDF text** — Fetch extracts text from PDFs up to 50MB
 - **Token-efficient** — Minimal context overhead with progressive disclosure
-- **Multi-key rotation** — Round-robin distribution with automatic 429 failover
+- **Multi-key rotation** — Round-robin distribution with automatic 429 failover; stops at once when every key's daily allowance is used
 
 ## Why Use This Over TinyFish MCP?
 
@@ -59,16 +62,18 @@ The skill triggers automatically when searching the web or extracting page conte
 
 ```bash
 # Web search
-./scripts/tinyfish.sh search "web automation tools" US en
-./scripts/tinyfish.sh search "best restaurants" FR fr
-./scripts/tinyfish.sh search "python tutorial site:docs.python.org"
+./scripts/tinyfish.sh search "web automation tools" --location US --language en
+./scripts/tinyfish.sh search "best restaurants" --location FR --language fr
+./scripts/tinyfish.sh search "python tutorial" --include-domains docs.python.org
+./scripts/tinyfish.sh search "EU AI Act" --type news --recent 1440
+./scripts/tinyfish.sh search "retrieval augmented generation" --type paper --year-min 2024
 
 # Fetch page content
 ./scripts/tinyfish.sh fetch "https://example.com"
 ./scripts/tinyfish.sh fetch "https://example.com" "https://example2.com" --format html --links
 
 # Pipeline: search then fetch
-./scripts/tinyfish.sh search "TinyFish web agent" US en
+./scripts/tinyfish.sh search "TinyFish web agent"
 ./scripts/tinyfish.sh fetch "https://result1.com" "https://result2.com"
 ```
 
@@ -76,10 +81,12 @@ The skill triggers automatically when searching the web or extracting page conte
 
 Uses TinyFish REST API:
 
-| Endpoint | Purpose | Rate Limit (Free) |
-|----------|---------|-------------------|
-| `GET https://api.search.tinyfish.ai` | Web search | 30 req/min |
-| `POST https://api.fetch.tinyfish.ai` | Page content extraction | 150 URLs/min |
+| Endpoint | Purpose | Free limits |
+|----------|---------|-------------|
+| `GET https://api.search.tinyfish.ai` | Web, news and paper search | 30 req/min, 500/hour, 12,000/day |
+| `POST https://api.fetch.tinyfish.ai` | Page content extraction | 150 URLs/min, 1,000 URLs/day |
+
+Limits count per TinyFish account across all its keys, and daily allowances reset at 00:00 UTC.
 
 ## Configuration
 
@@ -93,7 +100,9 @@ export TINYFISH_API_KEY="your-key-here"
 export TINYFISH_API_KEY="key1,key2,key3"
 ```
 
-When multiple keys are provided (comma-separated), the script rotates through them in round-robin order, ensuring even distribution of requests. If a key hits rate limits (429), the script automatically fails over to the next key and retries, only failing after all keys are exhausted across multiple retry rounds.
+When multiple keys are provided (comma-separated), the script rotates through them in round-robin order. If a key hits the per-minute limit (429), the script fails over to the next key and retries with backoff, failing only after all keys are exhausted across multiple retry rounds. If a key's daily free allowance is used up, the script tries each remaining key once without waiting, then stops with a message about the 00:00 UTC reset.
+
+TinyFish counts limits per account, not per key, so rotation adds capacity only when the keys belong to different accounts.
 
 Get an API key at [agent.tinyfish.ai/api-keys](https://agent.tinyfish.ai/api-keys).
 
