@@ -1,0 +1,52 @@
+#!/bin/bash
+# Fake curl for tests. Records each call and replays canned replies from $STUB_DIR.
+# Reply files, most specific first: <key>.<field>.<n>, <field>.<n>, <key>.<field>, <field>
+# where field is code, body, headers or exit, and n is the call number (1-based).
+set -u
+out="" hdr="" key="" url="" payload=""
+params=()
+argv="$*"
+while [[ $# -gt 0 ]]; do
+	case $1 in
+		-o) out=$2; shift 2 ;;
+		-D) hdr=$2; shift 2 ;;
+		-H)
+			[[ $2 == X-API-Key:* ]] && key=${2#X-API-Key: }
+			shift 2
+			;;
+		-w | --max-time | --connect-timeout | -X) shift 2 ;;
+		--config)
+			key=$(sed -n 's/^header = "X-API-Key: \(.*\)"$/\1/p')
+			shift 2
+			;;
+		--data-urlencode) params+=("$2"); shift 2 ;;
+		--data-binary) payload=${2#@}; shift 2 ;;
+		http*)
+			url=${1%%\?*}
+			if [[ $1 == *\?* ]]; then
+				IFS='&' read -ra pairs <<< "${1#*\?}"
+				for p in "${pairs[@]}"; do params+=("$(printf '%b' "${p//%/\\x}")"); done
+			fi
+			shift
+			;;
+		*) shift ;;
+	esac
+done
+n=$(( $(cat "$STUB_DIR/calls" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$STUB_DIR/calls"
+echo "$argv" >> "$STUB_DIR/argv"
+echo "$key" >> "$STUB_DIR/keys"
+printf '%s\n' "$url" ${params[@]+"${params[@]}"} > "$STUB_DIR/params.$n"
+[[ -n "$payload" ]] && cp "$payload" "$STUB_DIR/payload.$n"
+pick() {
+	local f
+	for f in "$key.$1.$n" "$1.$n" "$key.$1" "$1"; do
+		[[ -f "$STUB_DIR/$f" ]] && { cat "$STUB_DIR/$f"; return; }
+	done
+}
+code=$(pick code); code=${code:-200}
+rc=$(pick exit); rc=${rc:-0}
+if [[ -n "$out" ]]; then pick body > "$out"; else pick body; fi
+[[ -n "$hdr" ]] && pick headers > "$hdr"
+printf '%s' "$code"
+exit "$rc"

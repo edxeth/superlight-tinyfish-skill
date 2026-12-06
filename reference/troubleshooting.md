@@ -1,132 +1,52 @@
-# TinyFish Troubleshooting & Configuration
+# TinyFish troubleshooting
 
-## Error Handling
+## Script errors
 
-| Error | Cause | Action |
-|-------|-------|--------|
-| No results | Query too specific or no matching content | Broaden query, try without location/language filters |
-| 429 Too Many Requests | Per-minute limit exceeded | Script retries with backoff, rotating keys; fails after 3 rounds |
-| 429 `free_allowance_exhausted` | Daily free allowance used up | Script tries each other key once, without waiting, then stops. Wait until 00:00 UTC |
-| 401 Unauthorized | Invalid or missing API key | Check TINYFISH_API_KEY is set, then run `validate` to find the bad key |
-| 402 Payment Required | Daily free allowance used and wallet empty (only when wallet spending is on) | Add funds at https://agent.tinyfish.ai/wallet or wait for 00:00 UTC |
-| 403 Forbidden | Search/Fetch access not enabled | Verify account has access to the specific API |
-| 400 Bad Request | Invalid parameters | Check URL format and parameter values |
-| 5xx Server Error | TinyFish service issue | Retry after brief wait |
+| Message | Cause | Action |
+| --- | --- | --- |
+| `TINYFISH_API_KEY is not set` | pi started without the variable. | Export it in your shell profile and restart pi. |
+| `WARNING: key N of M was rejected (401)` | That key is invalid. The script used the next key. | Run `validate` and remove the bad key. |
+| `Every key was rejected (401)` | No configured key is valid. | Run `validate`, and check the keys at https://agent.tinyfish.ai/api-keys. |
+| `Daily free allowance used up on every key` | The account used its daily search or fetch allowance. | Wait for 00:00 UTC, or turn on wallet spending at https://agent.tinyfish.ai/wallet. |
+| `Daily free allowance used and wallet empty (402)` | Wallet spending is on and the balance is zero. | Add funds, or wait for 00:00 UTC. |
+| `Per-minute limit reached on every key. Retry in Ns.` | Too many requests this minute. | Wait N seconds. |
+| `TinyFish server error (HTTP 5xx)` | TinyFish failed twice in a row. | Try again later. |
+| `Request timed out after Ns.` | The request took too long. The script does not retry it. | For fetch, use fewer URLs or `--timeout`. |
+| `Network error` | No connection to TinyFish. The script retried once. | Check the network. |
+| `HTTP 400: <message>` | A bad option value or combination. The message names the field. | `--recent` cannot go with `--after` or `--before`. Papers reject date filters. Dates use `YYYY-MM-DD`. |
+| `HTTP 422` | Invalid CSS selector syntax. | Use standard CSS. Write an id that starts with a digit as `[id="123"]`. |
+| `HTTP 403` | TinyFish refused the request. The key is not the cause. | Try again later. |
 
-## Environment Configuration
+## Fetch errors for one URL
 
-```bash
-# Single API key
-export TINYFISH_API_KEY="your-key-here"
+These appear under `## Errors`. The other URLs in the call still return.
 
-# Multiple API keys (comma-separated) - rotated with automatic 429 failover.
-# Limits count per TinyFish account, so keys from one account share them.
-export TINYFISH_API_KEY="key1,key2,key3"
+| Error | Meaning | Action |
+| --- | --- | --- |
+| `timeout` | The page did not load in time. | Retry once with fewer URLs. |
+| `bot_blocked` | The site showed a bot challenge. | Do not retry. |
+| `login_required` | The page needs a login. | Do not retry. |
+| `page_not_found` | HTTP 404 or 410. | Do not retry. |
+| `target_http_error` | The site returned another HTTP error. | Retry once later. |
+| `target_unreachable`, `proxy_error` | Network failure on the way to the site. | Retry once. |
+| `empty_content` | The page has no extractable text. | Do not retry. |
+| `content_too_large` | Over 20MB, or 50MB for a PDF. | Do not retry. |
+| `invalid_url`, `invalid_redirect_url` | A private, local, or disallowed address. | Do not retry. |
+| `selector_not_matched` | No element matched `--select`. | Try a listed candidate selector, or drop `--select`. |
+| `selector_unsupported` | `--select` or `--exclude` on a PDF or CSV. | Drop the selector options. |
 
-# Get a key at: https://agent.tinyfish.ai/api-keys
-```
+## Keys and limits
 
-## Checking API Keys
+TinyFish counts limits per account across all of its keys. Several keys in `TINYFISH_API_KEY`, separated by commas, add capacity only when they come from different accounts. Each call starts with the next key in turn. It moves to another key only after a 401, 402, or 429.
 
-Run this only when the user asks, or when a request fails with 401 or 403. It is not a setup step: search and fetch work without it.
+Search and fetch have separate daily allowances: 12,000 searches and 1,000 fetched URLs. Failed URLs do not count. Past the allowance, requests fail until 00:00 UTC unless wallet spending is on.
+
+## Checking API keys
+
+Run this only when the user asks, or after a 401. It is not a setup step.
 
 ```bash
 $PI_SKILL_DIR/scripts/tinyfish.sh validate
 ```
 
-It sends one test search per key, which counts against that account's free allowance, and prints each key as OK, INVALID, NO CREDITS, ACCESS DENIED or RATE LIMITED.
-
-## Rate Limits
-
-Free limits (per the TinyFish docs and pricing page, December 2026):
-
-| API | Per minute | Per hour | Per day |
-|-----|-----------|----------|---------|
-| Search | 30 requests | 500 requests | 12,000 requests |
-| Fetch | 150 URLs | — | 1,000 URLs |
-
-*Limits apply per TinyFish account (or organization), across all of its API keys. Rotating keys from the same account adds no capacity; only keys from different accounts do. Daily allowances reset at 00:00 UTC. Fetch counts each successfully fetched URL; failed URLs don't count. The paid Builder plan raises search to 150 requests/minute at $0.005 per query.*
-
-## Common Issues
-
-### Query Specificity
-
-Poor queries return irrelevant results. Be specific:
-
-| Bad Query | Good Query |
-|-----------|------------|
-| "AI" | "latest LLM research papers on context windows" |
-| "React" | "React 19 Server Components migration guide" |
-| "tools" | "web automation tools site:github.com" |
-
-### Site Scoping
-
-Use search operators to scope or exclude results:
-
-| Option | Example | Effect |
-|--------|---------|--------|
-| `--include-domains` | `search "python tutorial" --include-domains docs.python.org` | Results only from those domains |
-| `--exclude-domains` | `search "recipe ideas" --exclude-domains facebook.com,youtube.com` | Drops results from those domains |
-
-The `site:` and `-site:` query operators still work, but TinyFish marks them deprecated in favour of these options.
-
-### Date and Type Filters
-
-| Problem | Cause | Fix |
-|---------|-------|-----|
-| 400 `INVALID_INPUT` on `--type paper` | Papers don't support `--recent`, `--after` or `--before` | Use `--year-min` / `--year-max` |
-| 400 combining `--recent` with `--after`/`--before` | The two kinds of date filter exclude each other | Pick one |
-| 400 on `--after`/`--before` | Date not `YYYY-MM-DD`, or after is later than before | Fix the dates |
-
-### Geo-Targeting
-
-| Parameters | Effect |
-|------------|--------|
-| `--location US --language en` | US results in English |
-| `--location FR --language fr` | French results in French |
-| `--language ja` (no location) | Auto-resolves to location=JP |
-| `--location BR` (no language) | Auto-resolves to language=pt |
-
-### Fetch Tips
-
-- **Max 10 URLs** per request — batch larger sets into multiple calls
-- **Per-URL failures don't fail the batch** — check `errors[]` array
-- **110s per-URL timeout** — slow pages return a `timeout` error
-- **120s CDN ceiling** for the full batch — set client timeout to 150s
-- **Supported content**: HTML, PDF (text extraction, up to 50MB), JSON, plain text
-- **Not supported**: Binary files (images, video) — returns error
-
-### Search vs Fetch
-
-| Need | Use |
-|------|-----|
-| Find relevant URLs | `search` |
-| Extract content from known URLs | `fetch` |
-| Find URLs + get content | `search` then `fetch` |
-
-## Environment Variable Requirement
-
-The `TINYFISH_API_KEY` env var **must be exported** before pi launches. Add it to your shell profile (`.zshrc`, `.bashrc`, `.profile`, or `~/.config/fish/config.fish`):
-
-```bash
-export TINYFISH_API_KEY="key1,key2,key3"
-```
-
-If pi launches from a desktop environment, tmux without a login shell, or a non-interactive context, the key may not be set. In that case, source your profile first or set the var explicitly in the launcher config.
-
-To check whether the key is set in your current shell:
-```bash
-echo "${TINYFISH_API_KEY:+SET}"  # prints "SET" if set, empty otherwise
-```
-
-## Script Timeouts
-
-- **Search requests**: 30-second timeout (typical latency 1-3s)
-- **Fetch requests**: 150-second timeout (backend has 110s per URL + 120s CDN ceiling)
-- For large fetch batches, the script waits for the full response
-
-## Billing
-
-- **Search**: Free up to the daily allowance
-- **Fetch**: Free up to the daily allowance
-- Past the allowance, requests fail until 00:00 UTC unless wallet spending is enabled in the TinyFish dashboard; then they are billed from the wallet.
+It sends one test search with each key, which counts against that account's allowance. It prints each key by number with `OK` or the reason it failed, and exits 1 if any key failed.

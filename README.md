@@ -8,14 +8,16 @@ A [pi](https://github.com/earendil-works/pi) agent skill that searches the web a
 - Filters search results by the last N minutes, a date window, publication years, or sites to include or exclude.
 - Fetches up to 10 URLs per call as Markdown, HTML, or JSON, with the title, author, and published date when the page has them.
 - Extracts text from PDFs up to 50MB and renders pages that need JavaScript.
-- Rotates several API keys and stops at once when every key has used its daily free allowance.
+- Cuts each fetched page at 20,000 characters by default, or saves full pages to files, so that one fetch cannot flood the agent's context.
+- Keeps only parts of a page with CSS selectors, and skips TinyFish's cache on request.
+- Rotates several API keys. It tries each key at most once per call and never sleeps through a long wait.
 
 It does not crawl a whole site, and it cannot click, fill forms, or log in.
 
 ## Requirements
 
 - pi with the [pi-better-skills](https://github.com/edxeth/pi-better-skills) extension. The skill calls its script as `$PI_SKILL_DIR/scripts/tinyfish.sh`, and pi-better-skills sets `PI_SKILL_DIR` to the skill's folder.
-- `bash`, `curl`, and `jq` on Linux or macOS.
+- Bash 3.2 or later, `curl`, and `jq` 1.6 or later, on Linux or macOS.
 - A TinyFish API key from [agent.tinyfish.ai/api-keys](https://agent.tinyfish.ai/api-keys).
 
 ## Install
@@ -46,7 +48,9 @@ To rotate several keys, separate them with commas:
 export TINYFISH_API_KEY="key1,key2,key3"
 ```
 
-The script sends each request with the next key in turn. TinyFish counts limits per account, not per key, so extra keys add capacity only when they come from different accounts. On a per-minute limit (HTTP 429), the script moves to the next key and backs off between rounds. On a used-up daily allowance, it tries each other key once without waiting, then stops and names the 00:00 UTC reset.
+Each call starts with the next key in turn. TinyFish counts limits per account, not per key, so extra keys add capacity only when they come from different accounts.
+
+A call moves to another key only after a 401, 402, or 429, and it tries each key at most once. When every key is limited, the script stops and names the wait: the seconds from `Retry-After` for a per-minute limit, or the 00:00 UTC reset for a used-up daily allowance. It retries a server or network error once after one second, and it does not retry a timeout. The script sends the key to `curl` on standard input, so the key does not appear in the process list.
 
 ## Use it
 
@@ -81,8 +85,9 @@ Run the script directly from the repository folder.
 | `--location <US>` | Country code. |
 | `--language <en>` | Language code. |
 | `--page <0-10>` | Result page. |
+| `--limit <1-10>` | Print only the first N results. |
 
-The API rejects `--recent` together with `--after` or `--before`. Paper searches accept only the year options. The older form `search "<query>" [location] [language] [page]` still works.
+The API rejects `--recent` together with `--after` or `--before`, and it rejects date filters on paper searches. Quote the query: the script rejects extra words.
 
 ```bash
 ./scripts/tinyfish.sh search "EU AI Act" --type news --recent 1440
@@ -98,14 +103,23 @@ The API rejects `--recent` together with `--after` or `--before`. Paper searches
 
 | Option | Effect |
 | --- | --- |
+| `--max-chars <N>` | Cut each page at N characters. The default is 20000, and 0 means no cap. |
+| `--out <dir>` | Save each full page to a file in `dir`, and print the path instead of the text. |
+| `--select <css>` | Keep only elements that match. Repeat for more selectors. |
+| `--exclude <css>` | Drop elements that match. Repeat for more selectors. |
+| `--fresh` | Fetch the live page instead of a cached copy. |
+| `--timeout <seconds>` | Time limit for each URL, from 1 to 110. |
+| `--purpose "<goal>"` | The goal behind the fetch, for better extraction. |
 | `--format markdown\|html\|json` | Output format. The default is `markdown`. |
-| `--links` | Add the page's outbound URLs. |
-| `--image-links` | Add the page's image URLs. |
+| `--links` | Add the page's outbound links, without same-page anchors or duplicates, up to 100. |
+| `--image-links` | Add the page's image URLs, up to 100. |
 
-A URL that fails does not fail the batch. The script lists failed URLs under `## Errors`.
+A URL that fails does not fail the others. The script lists failed URLs under `## Errors`, and it exits 1 only when every URL failed.
 
 ```bash
 ./scripts/tinyfish.sh fetch "https://example.com" "https://arxiv.org/pdf/1706.03762" --links
+./scripts/tinyfish.sh fetch "https://docs.python.org/3/library/asyncio-task.html" --out /tmp/pages
+./scripts/tinyfish.sh fetch "https://en.wikipedia.org/wiki/Fish" --select main --exclude table --fresh
 ```
 
 ### `validate`
@@ -114,7 +128,7 @@ A URL that fails does not fail the batch. The script lists failed URLs under `##
 ./scripts/tinyfish.sh validate
 ```
 
-Sends one test search per key and prints each key as `OK`, `INVALID`, `NO CREDITS`, `ACCESS DENIED`, or `RATE LIMITED`. Each test search counts against the account's free allowance. Search and fetch do not need it.
+Sends one test search with each key, without rotation or retries. It prints each key by number with `OK` or the reason it failed, and exits 1 if any key failed. Each test search counts against the account's free allowance. Search and fetch do not need it.
 
 ## Free limits
 
@@ -131,9 +145,9 @@ pi keeps only the skill's name and description in every prompt. The rest loads o
 
 | Part | When the agent sees it | Words |
 | --- | --- | ---: |
-| Description | Every prompt | 53 |
-| `SKILL.md` body | When the skill loads | 603 |
-| `reference/troubleshooting.md` | When the agent needs it | 914 |
+| Description | Every prompt | 16 |
+| `SKILL.md` body | When the skill loads | 357 |
+| `reference/troubleshooting.md` | When the agent needs it | 648 |
 
 Recount with:
 
@@ -141,6 +155,14 @@ Recount with:
 awk '/^description:/{sub(/^description: /,""); print}' SKILL.md | wc -w
 awk 'NR>1 && /^---$/{f=1;next} f' SKILL.md | wc -w
 wc -w < reference/troubleshooting.md
+```
+
+## Tests
+
+The tests run offline with a fake `curl` and fake keys:
+
+```bash
+bash tests/run.sh
 ```
 
 ## License
