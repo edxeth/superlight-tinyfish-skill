@@ -52,7 +52,7 @@ Each call starts with the next key in turn. TinyFish counts limits per account, 
 
 A call moves to another key only after a 401, 402, or 429, and it tries each key at most once. When every key is limited, the script stops and names the wait: the seconds from `Retry-After` for a per-minute limit, or the 00:00 UTC reset for a used-up daily allowance. It retries a server error, a broken transfer, or a failed connection once after one second. It does not retry a request that TinyFish was too slow to answer. The script sends the key to `curl` on standard input, so the key does not appear in the process list.
 
-The script stores which key comes next in `~/.local/state/tinyfish/next-key`, or in `$XDG_STATE_HOME/tinyfish/next-key` when `XDG_STATE_HOME` is set. The file holds one number and no key. Delete it to start again from the first key.
+The script stores which key comes next in a private temporary folder: `$XDG_RUNTIME_DIR/tinyfish-<uid>` on Linux, `$TMPDIR/tinyfish-<uid>` on macOS, or `/tmp/tinyfish-<uid>` when neither is set. The file `next-key` holds one number and no key, and a reboot or logout clears it. The script uses the folder only when it is a real folder that you own. Otherwise every call starts with the first key.
 
 ## Use it
 

@@ -14,8 +14,8 @@ setup() {
 	WORK=$(mktemp -d)
 	WORKS+=("$WORK")
 	export TMPDIR="$WORK"
-	export STUB_DIR="$WORK/stub" XDG_STATE_HOME="$WORK/state" PATH="$HERE/stub:$PATH"
-	mkdir -p "$STUB_DIR"
+	export STUB_DIR="$WORK/stub" XDG_RUNTIME_DIR="$WORK/run" PATH="$HERE/stub:$PATH"
+	mkdir -p "$STUB_DIR" "$XDG_RUNTIME_DIR"
 	export TINYFISH_API_KEY=key-one
 }
 reply() { printf '%s' "$2" > "$STUB_DIR/$1"; }
@@ -87,6 +87,13 @@ check wallet_empty_falls_through eval '[[ $RC -eq 0 ]] && [[ $(calls) -eq 2 ]]'
 # Requirement: successive calls start on successive keys.
 setup; export TINYFISH_API_KEY=k1,k2,k3; reply body "$search_ok"; run search q; run search q; run search q
 check calls_rotate_keys eval '[[ "$(tr "\n" " " < "$STUB_DIR/keys")" == "k1 k2 k3 " ]]'
+
+# Requirement: rotation state goes to a private per-user temp folder.
+check rotation_state_in_private_temp eval '[[ -f "$XDG_RUNTIME_DIR/tinyfish-$(id -u)/next-key" ]] && [[ $(stat -c %a "$XDG_RUNTIME_DIR/tinyfish-$(id -u)" 2>/dev/null || stat -f %Lp "$XDG_RUNTIME_DIR/tinyfish-$(id -u)") == 700 ]]'
+
+# Security: a state path that is a symlink (planted by another user) is never written through.
+setup; export TINYFISH_API_KEY=k1,k2; mkdir -p "$WORK/elsewhere"; ln -s "$WORK/elsewhere" "$XDG_RUNTIME_DIR/tinyfish-$(id -u)"; reply body "$search_ok"; run search q; run search q
+check symlinked_state_dir_ignored eval '[[ $RC -eq 0 ]] && [[ -z "$(ls -A "$WORK/elsewhere")" ]] && [[ "$(tr "\n" " " < "$STUB_DIR/keys")" == "k1 k1 " ]]'
 
 # Requirement: --limit prints only the first N results.
 setup; reply body '{"results":[{"title":"One","url":"https://1.example/"},{"title":"Two","url":"https://2.example/"}]}'; run search q --limit 1

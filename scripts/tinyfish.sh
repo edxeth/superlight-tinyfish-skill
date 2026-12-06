@@ -7,7 +7,10 @@ set -euo pipefail
 
 readonly SEARCH_API="https://api.search.tinyfish.ai"
 readonly FETCH_API="https://api.fetch.tinyfish.ai"
-readonly STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tinyfish"
+# Rotation state is disposable, so it lives in a private per-user temp folder:
+# XDG_RUNTIME_DIR on Linux, the per-user TMPDIR on macOS, else /tmp.
+STATE_BASE="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"
+readonly STATE_DIR="${STATE_BASE%/}/tinyfish-${UID:-$(id -u)}"
 readonly DEFAULT_MAX_CHARS=20000
 readonly MAX_LINKS=100
 
@@ -39,16 +42,19 @@ load_keys() {
 }
 
 # Index of the key this call starts with. Calls rotate through the keys.
-# A race between two calls only makes them start on the same key.
+# A race between two calls only makes them start on the same key. The state
+# folder is used only when it is a real folder this user owns; otherwise every
+# call starts with the first key.
 start_index() {
 	local count=$1 file="$STATE_DIR/next-key" idx=0
 	[[ $count -gt 1 ]] || { echo 0; return; }
-	if [[ -f "$file" ]]; then
-		idx=$(cat "$file" 2>/dev/null || true)
-		[[ "$idx" =~ ^[0-9]+$ ]] || idx=0
-	fi
-	idx=$((idx % count))
-	if mkdir -p -m 700 "$STATE_DIR" 2>/dev/null; then
+	[[ -e "$STATE_DIR" || -L "$STATE_DIR" ]] || mkdir -m 700 "$STATE_DIR" 2>/dev/null || true
+	if [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && -O "$STATE_DIR" ]]; then
+		if [[ -f "$file" ]]; then
+			idx=$(cat "$file" 2>/dev/null || true)
+			[[ "$idx" =~ ^[0-9]+$ ]] || idx=0
+		fi
+		idx=$((idx % count))
 		{ echo $(((idx + 1) % count)) > "$file.$$" && mv -f "$file.$$" "$file"; } 2>/dev/null || rm -f "$file.$$"
 	fi
 	echo "$idx"
