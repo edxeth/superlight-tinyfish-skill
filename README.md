@@ -147,7 +147,7 @@ pi keeps only the skill's name and description in every prompt. The rest loads o
 
 | Part | When the agent sees it | Words |
 | --- | --- | ---: |
-| Description | Every prompt | 16 |
+| Description | Every prompt | 48 |
 | `SKILL.md` body | When the skill loads | 381 |
 | `reference/troubleshooting.md` | When the agent needs it | 653 |
 

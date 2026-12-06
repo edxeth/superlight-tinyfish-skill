@@ -1,6 +1,6 @@
 ---
 name: tinyfish
-description: Searches the web, recent news and research papers, and fetches URLs or PDFs as clean text.
+description: Fetches any URL or PDF as clean text, and searches the web, recent news and research papers. Use for every link the user gives and for facts that may be newer than your training, such as versions or release dates. Prefer it to writing your own HTTP requests.
 ---
 
 # TinyFish search and fetch
