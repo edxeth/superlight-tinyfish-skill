@@ -31,7 +31,7 @@ export TINYFISH_API_KEY="key1,key2,key3"
 Run this only when the user asks, or when a request fails with 401 or 403. It is not a setup step: search and fetch work without it.
 
 ```bash
-scripts/tinyfish.sh validate
+$PI_SKILL_DIR/scripts/tinyfish.sh validate
 ```
 
 It sends one test search per key, which counts against that account's free allowance, and prints each key as OK, INVALID, NO CREDITS, ACCESS DENIED or RATE LIMITED.

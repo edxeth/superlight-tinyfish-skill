@@ -43,6 +43,8 @@ Uses Claude's [progressive disclosure](https://docs.anthropic.com/en/docs/agents
 
 ## Install
 
+Requires [pi](https://github.com/earendil-works/pi) with the [pi-better-skills](https://github.com/edxeth/pi-better-skills) extension: the skill calls its script as `$PI_SKILL_DIR/scripts/tinyfish.sh`, and pi-better-skills sets `PI_SKILL_DIR` to the skill's folder.
+
 ```bash
 npx skills add edxeth/superlight-tinyfish-skill
 ```

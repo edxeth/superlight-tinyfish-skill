@@ -25,7 +25,7 @@ Search the web and extract full page content via the TinyFish API. Returns compl
 ### Web Search
 
 ```bash
-scripts/tinyfish.sh search "<query>" [options]
+$PI_SKILL_DIR/scripts/tinyfish.sh search "<query>" [options]
 ```
 
 **Options:**
@@ -42,17 +42,17 @@ scripts/tinyfish.sh search "<query>" [options]
 
 **Examples:**
 ```bash
-scripts/tinyfish.sh search "AI agent memory systems 2026"
-scripts/tinyfish.sh search "web automation tools" --location US --language en
-scripts/tinyfish.sh search "python tutorial" --include-domains docs.python.org
-scripts/tinyfish.sh search "EU AI Act enforcement" --type news --recent 1440
-scripts/tinyfish.sh search "retrieval augmented generation" --type paper --year-min 2024
+$PI_SKILL_DIR/scripts/tinyfish.sh search "AI agent memory systems 2026"
+$PI_SKILL_DIR/scripts/tinyfish.sh search "web automation tools" --location US --language en
+$PI_SKILL_DIR/scripts/tinyfish.sh search "python tutorial" --include-domains docs.python.org
+$PI_SKILL_DIR/scripts/tinyfish.sh search "EU AI Act enforcement" --type news --recent 1440
+$PI_SKILL_DIR/scripts/tinyfish.sh search "retrieval augmented generation" --type paper --year-min 2024
 ```
 
 ### Fetch Page Content
 
 ```bash
-scripts/tinyfish.sh fetch "<url1>" ["<url2>"] [--format markdown|html|json] [--links] [--image-links]
+$PI_SKILL_DIR/scripts/tinyfish.sh fetch "<url1>" ["<url2>"] [--format markdown|html|json] [--links] [--image-links]
 ```
 
 **Output includes:** Title, URL, Description, Author, Published date, Language, and full page content.
@@ -65,9 +65,9 @@ scripts/tinyfish.sh fetch "<url1>" ["<url2>"] [--format markdown|html|json] [--l
 
 **Examples:**
 ```bash
-scripts/tinyfish.sh fetch "https://example.com" --format markdown
-scripts/tinyfish.sh fetch "https://a.com" "https://b.com" "https://c.com" --links
-scripts/tinyfish.sh fetch "https://arxiv.org/pdf/1706.03762"
+$PI_SKILL_DIR/scripts/tinyfish.sh fetch "https://example.com" --format markdown
+$PI_SKILL_DIR/scripts/tinyfish.sh fetch "https://a.com" "https://b.com" "https://c.com" --links
+$PI_SKILL_DIR/scripts/tinyfish.sh fetch "https://arxiv.org/pdf/1706.03762"
 ```
 
 ## Key Strengths
